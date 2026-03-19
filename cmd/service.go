@@ -18,10 +18,12 @@ import (
 )
 
 const (
-	braveTokenEnv     = "BRAVE_TOKEN"
-	openAIEndpointEnv = "OPENAI_ENDPOINT"
-	openAITokenEnv    = "OPENAI_TOKEN"
-	aiModelEnv        = "AI_MODEL"
+	braveTokenEnv      = "BRAVE_TOKEN"
+	openAIEndpointEnv  = "OPENAI_ENDPOINT"
+	openAITokenEnv     = "OPENAI_TOKEN"
+	aiModelEnv         = "AI_MODEL"
+	searchProviderEnv  = "SEARCH_PROVIDER"
+	tavilyAPIKeyEnv    = "TAVILY_API_KEY"
 )
 
 func main() {
@@ -31,9 +33,15 @@ func main() {
 		panic("can't load environment")
 	}
 
-	// Retrieve BRAVE_TOKEN from environment variables
+	// Determine search provider (default: brave)
+	searchProvider := os.Getenv(searchProviderEnv)
+	if searchProvider == "" {
+		searchProvider = "brave"
+	}
+
+	// Retrieve BRAVE_TOKEN from environment variables (required when using brave)
 	braveToken, ok := os.LookupEnv(braveTokenEnv)
-	if !ok {
+	if !ok && searchProvider == "brave" {
 		panic("can't load BRAVE_TOKEN from env")
 	}
 
@@ -59,10 +67,23 @@ func main() {
 	mu := &sync.Mutex{}
 	limiter := rate.NewLimiter(1, 1) // 1 request per second
 
-	// Create a new instance of the web searcher service
-	webSearchService, err := websearcher.NewService(braveToken, mu, limiter)
-	if err != nil {
-		panic(err)
+	// Create a new instance of the web searcher service based on SEARCH_PROVIDER
+	var webSearchService websearcher.Service
+	switch searchProvider {
+	case "tavily":
+		tavilyAPIKey, ok := os.LookupEnv(tavilyAPIKeyEnv)
+		if !ok {
+			panic("can't load TAVILY_API_KEY from env")
+		}
+		webSearchService, err = websearcher.NewTavilyService(tavilyAPIKey, mu, limiter)
+		if err != nil {
+			panic(err)
+		}
+	default:
+		webSearchService, err = websearcher.NewService(braveToken, mu, limiter)
+		if err != nil {
+			panic(err)
+		}
 	}
 
 	// Create a new instance of the scrapper service
